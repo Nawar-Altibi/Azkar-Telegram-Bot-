@@ -55,10 +55,13 @@ class FeedbackService
         $this->close($user);
 
         $limiterKey = 'feedback:'.$user->id;
-        if (RateLimiter::tooManyAttempts($limiterKey, max(1, (int) config('telegram.feedback_per_hour', 5)))) {
+        $unlimited = $this->hasUnlimitedFeedback($user);
+        if (! $unlimited && RateLimiter::tooManyAttempts($limiterKey, max(1, (int) config('telegram.feedback_per_hour', 5)))) {
             return 'limited';
         }
-        RateLimiter::hit($limiterKey, 3600);
+        if (! $unlimited) {
+            RateLimiter::hit($limiterKey, 3600);
+        }
 
         $feedback = Feedback::query()->create([
             'user_id' => $user->id,
@@ -70,6 +73,11 @@ class FeedbackService
         $this->deliverToAdmin($user, $feedback);
 
         return 'sent';
+    }
+
+    private function hasUnlimitedFeedback(User $user): bool
+    {
+        return in_array((int) $user->telegram_id, config('feedback.unlimited_telegram_ids', []), true);
     }
 
     /**
